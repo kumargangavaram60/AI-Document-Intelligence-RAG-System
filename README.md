@@ -19,8 +19,9 @@ An advanced Retrieval-Augmented Generation (RAG) chatbot built with:
 
 ## Features
 - 📄 **Multi-Format Support**: Upload PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), and Text (.txt) files.
+- 🔎 **Scanned PDF Support**: Uses Groq vision to extract text from scanned PDF pages.
 - 🤖 **Advanced RAG**: Uses LangGraph to orchestrate searching and generating answers from your documents.
-- ⚡ **Groq Powered**: Uses Llama 3.3 70B for high-quality interactions.
+- ⚡ **Groq Powered**: Uses OpenAI GPT-OSS 120B for high-quality interactions.
 - 🎨 **Premium UI**: Modern dark theme with glassmorphism and smooth animations.
 
 ## Setup Instructions

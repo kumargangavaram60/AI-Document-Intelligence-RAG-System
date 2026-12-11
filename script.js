@@ -6,6 +6,8 @@ const dropZone = document.getElementById('drop-zone');
 const fileInput = document.getElementById('file-input');
 const fileList = document.getElementById('file-list');
 const statusText = document.getElementById('status-text');
+const primaryUploadBtn = document.getElementById('primary-upload-btn');
+const imagePreview = document.getElementById('image-preview');
 
 const themeToggle = document.getElementById('theme-toggle');
 const chatFileInput = document.getElementById('chat-file-input');

@@ -1,11 +1,14 @@
 import os
 import uuid
 import base64
+import io
 from typing import List, TypedDict
 import cv2
 from groq import Groq
-from PIL import Image
-from moviepy.editor import VideoFileClip
+try:
+    from moviepy.editor import VideoFileClip
+except ImportError:
+    from moviepy import VideoFileClip
 from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
@@ -36,13 +39,21 @@ class GraphState(TypedDict):
 class RAGEngine:
     def __init__(self, groq_api_key: str):
         self.embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
-        self.llm = ChatGroq(
-            temperature=0,
-            model_name="llama-3.3-70b-versatile",
-            groq_api_key=groq_api_key
-        )
-        self.vision_model_name = "llama-3.2-11b-vision-preview"
-        self.groq_client = Groq(api_key=groq_api_key)
+        self.llm = None
+        self.groq_client = None
+        self.groq_configured = bool(groq_api_key)
+        if self.groq_configured:
+            try:
+                self.llm = ChatGroq(
+                    temperature=0,
+                    model_name="openai/gpt-oss-120b",
+                    groq_api_key=groq_api_key
+                )
+                self.groq_client = Groq(api_key=groq_api_key)
+            except Exception as e:
+                print(f"GROQ CONFIGURATION ERROR: {e}")
+                self.groq_configured = False
+        self.vision_model_name = "qwen/qwen3.8-27b"
         
         # We start with empty state
         self.vectorstore = None
@@ -142,7 +153,9 @@ class RAGEngine:
 
     def _load_text_based(self, file_path, ext):
         print(f"Loading {ext} file: {file_path}")
-        if ext == ".pdf": loader = PyPDFLoader(file_path)
+        if ext == ".pdf":
+            loaded_docs = PyPDFLoader(file_path).load()
+            return self._ocr_scanned_pdf_pages(file_path, loaded_docs)
         elif ext in [".doc", ".docx"]: loader = UnstructuredWordDocumentLoader(file_path)
         elif ext in [".ppt", ".pptx"]: loader = UnstructuredPowerPointLoader(file_path)
         elif ext == ".html": loader = BSHTMLLoader(file_path)
@@ -160,7 +173,60 @@ class RAGEngine:
         print(f"Successfully loaded {len(loaded_docs)} pages/chunks from {file_path}")
         return loaded_docs
 
+    def _ocr_scanned_pdf_pages(self, file_path, documents):
+        pages_to_ocr = [
+            document for document in documents
+            if len(document.page_content.strip()) < 40
+        ]
+        if not pages_to_ocr:
+            return documents
+        if not self.groq_configured or self.llm is None:
+            raise RuntimeError(
+                "This PDF contains scanned pages. Configure GROQ_API_KEY to extract their text."
+            )
+
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(file_path)
+        vision_llm = ChatGroq(
+            model_name=self.vision_model_name,
+            temperature=0,
+            groq_api_key=self.llm.groq_api_key
+        )
+        try:
+            for document in pages_to_ocr:
+                page_number = int(document.metadata.get("page", 0))
+                bitmap = pdf[page_number].render(scale=1.5)
+                with io.BytesIO() as image_buffer:
+                    bitmap.to_pil().save(image_buffer, format="JPEG", quality=85)
+                    image_base64 = base64.b64encode(image_buffer.getvalue()).decode("utf-8")
+
+                response = vision_llm.invoke([
+                    HumanMessage(content=[
+                        {
+                            "type": "text",
+                            "text": "Transcribe all readable text on this document page exactly as printed. Preserve names, dates, numbers, and lists. Do not infer or add details. Return an empty response if no text is readable."
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/jpeg;base64,{image_base64}"
+                            }
+                        }
+                    ])
+                ])
+                if isinstance(response.content, str) and response.content.strip():
+                    document.page_content = response.content.strip()
+                    print(f"OCR extracted text from scanned PDF page {page_number + 1}.")
+
+        finally:
+            pdf.close()
+
+        return documents
+
     def _process_audio(self, file_path):
+        if not self.groq_client:
+            raise RuntimeError("GROQ_API_KEY is not configured.")
         print(f"Transcribing audio with Groq: {file_path}")
         with open(file_path, "rb") as file:
             transcription = self.groq_client.audio.transcriptions.create(
@@ -202,6 +268,8 @@ class RAGEngine:
         question = state["question"]
         documents = state.get("documents", [])
         image_path = state.get("image_path")
+        if not self.groq_configured or self.llm is None:
+            return {"generation": "GROQ_API_KEY is not configured. Add a valid key to the environment or a .env file, then restart the server."}
         
         # Absolute requirement: Only work if a file/image has been provided in the current session
         if not documents and not image_path:
@@ -232,7 +300,7 @@ class RAGEngine:
                 try:
                     response = vision_llm.invoke([message])
                 except Exception as ve:
-                    print(f"Vision model failed, falling back to Llama 3.3: {ve}")
+                    print(f"Vision model failed, falling back to GPT-OSS 120B: {ve}")
                     response = self.llm.invoke([HumanMessage(content=f"STRICT RAG MODE: Use ONLY this context: {context}. Question: {question}")])
             else:
                 prompt_template = ChatPromptTemplate.from_template("""

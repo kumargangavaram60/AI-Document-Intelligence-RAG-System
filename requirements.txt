@@ -9,6 +9,7 @@ langgraph
 chromadb
 sentence-transformers
 pypdf
+pypdfium2
 python-docx
 openpyxl
 python-pptx

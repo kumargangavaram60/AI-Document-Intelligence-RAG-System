@@ -74,7 +74,10 @@ async def clear_knowledge():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "groq_configured": rag_engine.groq_configured,
+    }
 
 # Serve frontend files
 app.mount("/", StaticFiles(directory=".", html=True), name="static")
