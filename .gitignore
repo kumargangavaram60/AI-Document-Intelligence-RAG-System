@@ -1,9 +1,28 @@
+# Environment files and secrets
 .env
-/uploads
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local data and generated files
+/uploads/
+/chroma_db/
 __pycache__/
 *.py[cod]
 *$py.class
-.vscode/
-venv/
-env/
+*.sqlite
+*.sqlite3
 *.log
+
+# Editor settings
+.vscode/
